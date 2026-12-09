@@ -1,0 +1,13 @@
+{
+  "name": "compliance-mate-crm",
+  "private": true,
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "install:all": "npm ci --prefix backend --ignore-scripts && npm ci --prefix frontend --include=dev",
+    "build": "npm run build --prefix frontend",
+    "start": "npm start --prefix backend",
+    "test": "npm test --prefix backend"
+  }
+}

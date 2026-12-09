@@ -1,0 +1,80 @@
+[
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_name",
+    "settingValue": "Compliance Mate",
+    "valueType": "string"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_logo",
+    "settingValue": "public/uploads/setting/company-logo.png",
+    "valueType": "image"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_icon",
+    "settingValue": "public/uploads/setting/company-logo.png",
+    "valueType": "image"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_address",
+    "settingValue": "",
+    "valueType": "string"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_state",
+    "settingValue": "",
+    "valueType": "string"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_country",
+    "settingValue": "India",
+    "valueType": "string"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_email",
+    "settingValue": "info@compliancemate.co.in",
+    "valueType": "string"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_phone",
+    "settingValue": "",
+    "valueType": "string"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_website",
+    "settingValue": "https://compliancemate.co.in",
+    "valueType": "string"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_tax_number",
+    "settingValue": "",
+    "valueType": "string"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_vat_number",
+    "settingValue": "",
+    "valueType": "string"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_reg_number",
+    "settingValue": "",
+    "valueType": "string"
+  },
+  {
+    "settingCategory": "company_settings",
+    "settingKey": "company_bank_account",
+    "settingValue": "",
+    "valueType": "string"
+  }
+]

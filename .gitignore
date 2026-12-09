@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+uploads/
+!backend/src/public/uploads/
+!backend/src/public/uploads/setting/
+!backend/src/public/uploads/setting/company-logo.png
+backend/src/public/uploads/setting/*
+!backend/src/public/uploads/setting/company-logo.png
+backend/src/public/uploads/admin/
+backend/src/public/download/
+*.zip
+*.log

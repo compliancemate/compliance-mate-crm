@@ -1,0 +1,16 @@
+node_modules/
+*.zip
+.DS_Store
+.idea
+notes.md
+.env.local
+.env
+*.pdf
+uploads/
+frontend/dist.zip
+frontend/dist/
+/uploads/
+/src/public/uploads/admin/
+/src/public/uploads/setting/*
+!/src/public/uploads/setting/company-logo.png
+!.env.example

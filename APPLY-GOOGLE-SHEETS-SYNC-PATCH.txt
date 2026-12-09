@@ -1,0 +1,10 @@
+COMPLIANCE MATE CRM — GOOGLE SHEETS SYNC PATCH
+
+1. Extract this ZIP into the ROOT of your existing compliance-mate-crm project.
+2. Allow the files to merge/overwrite when prompted.
+3. DO NOT replace, delete, or share your existing backend/.env file.
+4. Add GOOGLE_SHEETS_SYNC_TOKEN to backend/.env using the setup guide.
+5. Run npm test and npm run build from the project root on your Node.js 26 computer.
+6. Follow GOOGLE_SHEETS_SYNC_SETUP.md to deploy the endpoint and configure Apps Script.
+
+No npm package additions are required.

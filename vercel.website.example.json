@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/crm",
+      "destination": "https://YOUR-CRM-SERVICE.onrender.com/crm"
+    },
+    {
+      "source": "/crm/:path*",
+      "destination": "https://YOUR-CRM-SERVICE.onrender.com/crm/:path*"
+    }
+  ]
+}

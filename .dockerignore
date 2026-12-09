@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+.git
+**/*.zip
+**/*.log
+backend/uploads
+backend/src/public/download
+backend/src/public/uploads/admin

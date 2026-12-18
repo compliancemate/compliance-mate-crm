@@ -29,6 +29,7 @@ router.use('/api',auth.isValidAuthToken,require('./routes/appRoutes/appApi'));
 router.use('/download',auth.isValidAuthToken,requireAdmin,require('./routes/coreRoutes/coreDownloadRouter'));
 router.use('/public',(req,res,next)=>{if(req.path.split('/')[1]==='download')return auth.isValidAuthToken(req,res,()=>requireAdmin(req,res,next));next();},require('./routes/coreRoutes/corePublicRouter'));
 router.use(['/api','/lead','/download','/public','/webhooks'],errors.notFound);
+app.get('/', (req, res) => res.redirect(302, '/crm/'));
 app.use('/crm/backend',router);
 app.use('/crm/backend',errors.notFound);
 // Existing root API compatibility; frontend always uses /crm.

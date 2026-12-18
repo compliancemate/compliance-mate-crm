@@ -40,6 +40,8 @@ const req=async(route,t,method='GET',body)=>{const r=await fetch(base+route,{met
 test('role access and data preservation through real application routes',async()=>{
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));base=`http://127.0.0.1:${server.address().port}/crm/backend`;
  try{
+ const root=await fetch(new URL('/',base),{redirect:'manual'});
+ assert.equal(root.status,302);assert.equal(root.headers.get('location'),'/crm/');
  const [ta,te,tb]=tokens;
  assert.equal((await req('/lead')).status,401);
  assert.equal((await req('/api/login',null,'POST',{email:a.email,password:'password123'})).data.result.role,'employee');

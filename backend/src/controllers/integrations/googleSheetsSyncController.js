@@ -1,3 +1,5 @@
+const { insert } = require('../../services/leadAllocation');
+const { duplicate, contacts } = require('../erpControllers/leadTools');
 const crypto = require('crypto');
 const Lead = require('../../models/erpModels/Lead');
 const { mapSheetRecord } = require('./googleSheetsLeadMapper');
@@ -12,7 +14,9 @@ function tokenMatches(provided, expected) {
 function authenticateSync(req, res, next) {
   const expected = process.env.GOOGLE_SHEETS_SYNC_TOKEN;
   if (!expected || expected.length < 32) {
-    return res.status(503).json({ success: false, message: 'Google Sheets sync is not configured on this CRM.' });
+    return res
+      .status(503)
+      .json({ success: false, message: 'Google Sheets sync is not configured on this CRM.' });
   }
   if (!tokenMatches(req.get('x-crm-sync-token') || '', expected)) {
     return res.status(401).json({ success: false, message: 'Invalid sync token.' });
@@ -33,7 +37,8 @@ async function upsertRecord(record) {
   // Prefer the stable sheet-row identity; fall back to Meta's immutable lead ID
   // so an existing Meta webhook lead is linked rather than duplicated.
   let existing = await Lead.findOne({ sourceKey });
-  if (!existing && mapped.metaLeadId) existing = await Lead.findOne({ metaLeadId: mapped.metaLeadId });
+  if (!existing && mapped.metaLeadId)
+    existing = await Lead.findOne({ metaLeadId: mapped.metaLeadId });
 
   const sourceFields = {
     leadName: mapped.leadName,
@@ -54,28 +59,52 @@ async function upsertRecord(record) {
   if (mapped.metaLeadId) sourceFields.metaLeadId = mapped.metaLeadId;
 
   if (existing) {
-    await Lead.updateOne({ _id: existing._id }, { $set: sourceFields });
+    if (!sourceFields.phone) sourceFields.phone = existing.phone || '';
+    if (!sourceFields.email) sourceFields.email = existing.email || '';
+    if (await duplicate(sourceFields, existing)) return 'duplicates';
+    const keys = contacts(sourceFields);
+    if (keys.length && JSON.stringify(keys) !== JSON.stringify(contacts(existing)))
+      sourceFields.contactKeys = keys;
+    try {
+      await Lead.updateOne({ _id: existing._id }, { $set: sourceFields });
+    } catch (e) {
+      if (e.code === 11000) return 'duplicates';
+      throw e;
+    }
     return 'updated';
   }
 
-  await Lead.create({
-    ...sourceFields,
-    status: 'new',
-    assignedUser: null,
-    assignedTo: '',
-    followUps: [],
-    updates: [],
-  });
-  return 'created';
+  const created = await insert(
+    {
+      ...sourceFields,
+      status: 'new',
+      assignedUser: null,
+      assignedTo: '',
+      followUps: [],
+      updates: [],
+    },
+    'sheet'
+  );
+  return created ? 'created' : 'duplicates';
 }
 
 async function sync(req, res) {
   const records = req.body?.records;
   if (!Array.isArray(records) || records.length < 1 || records.length > 100) {
-    return res.status(400).json({ success: false, message: 'Send between 1 and 100 records per request.' });
+    return res
+      .status(400)
+      .json({ success: false, message: 'Send between 1 and 100 records per request.' });
   }
 
-  const result = { received: records.length, created: 0, updated: 0, failed: 0, syncedSourceKeys: [], errors: [] };
+  const result = {
+    received: records.length,
+    created: 0,
+    duplicates: 0,
+    updated: 0,
+    failed: 0,
+    syncedSourceKeys: [],
+    errors: [],
+  };
   for (const record of records) {
     try {
       const action = await upsertRecord(record);

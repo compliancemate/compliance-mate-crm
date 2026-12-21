@@ -1,51 +1,133 @@
+import LeadAdmin from './LeadAdmin';
 import React, { useEffect, useState, forwardRef, useImperativeHandle } from 'react';
-import { Modal, Table, Tag, Button, Space, Popconfirm, Select, message } from 'antd';
+import {
+  Modal,
+  Checkbox,
+  Input,
+  Pagination,
+  Dropdown,
+  Spin,
+  Empty,
+  Tag,
+  Button,
+  Space,
+  Popconfirm,
+  Select,
+  message,
+} from 'antd';
 import { crmApi, accountApi } from '@/utils/crmApi';
 import { useRole } from '@/utils/roleAccess';
 import { useSearchParams } from 'react-router-dom';
 
-import { filterLeadsByStatus } from './leadStatus.mjs';
+import { locationOf } from './qualification.mjs';
+import Pipeline from './Pipeline';
+import { statuses, stageLabel, filterLeadsByStatus } from './leadStatus.mjs';
 
-const API_URL = import.meta.env.VITE_FILE_BASE_URL;
+import {
+  TeamOutlined,
+  ClockCircleOutlined,
+  FireOutlined,
+  CalendarOutlined,
+  MoreOutlined,
+  SearchOutlined,
+  FilterOutlined,
+  EditOutlined,
+  DownloadOutlined,
+} from '@ant-design/icons';
+import { Link } from 'react-router-dom';
+import dayjs from 'dayjs';
+import { pending } from '../Workspace/helpers.mjs';
 
 const LeadDataTable = forwardRef(({ onEdit, onViewDetails, notInterestedOnly = false }, ref) => {
   const { isAdmin } = useRole();
-  const [employees, setEmployees] = useState([]), [selectedKeys, setSelectedKeys] = useState([]), [employeeId, setEmployeeId] = useState(null), [assigning, setAssigning] = useState(false);
+  const [manager, setManager] = useState(false);
   useEffect(() => {
-    if (isAdmin) accountApi.get('employees').then(res => setEmployees(res.data.data)).catch(() => message.error('Failed to load employee accounts'));
+    if (!isAdmin)
+      crmApi
+        .get('lead/work/access')
+        .then(({ data }) => {
+          if (data.duty === 'Sales manager') {
+            setManager(true);
+            setEmployees(data.employees.map((e) => ({ ...e, enabled: true })));
+          }
+        })
+        .catch(() => {});
+  }, [isAdmin]);
+  const [employees, setEmployees] = useState([]),
+    [selectedKeys, setSelectedKeys] = useState([]),
+    [employeeId, setEmployeeId] = useState(null),
+    [assigning, setAssigning] = useState(false);
+  useEffect(() => {
+    if (isAdmin)
+      accountApi
+        .get('employees')
+        .then((res) => setEmployees(res.data.data))
+        .catch(() => message.error('Failed to load employee accounts'));
   }, [isAdmin]);
   const assignSelected = async () => {
     if (!selectedKeys.length || !employeeId) return message.warning('Select leads and an employee');
     setAssigning(true);
-    try { await crmApi.post('lead/assign', { leadIds: selectedKeys, employeeId }); message.success('Leads assigned successfully'); setSelectedKeys([]); await fetchLeads(); }
-    catch (e) { message.error(e.response?.data?.message || 'Assignment failed'); }
-    finally { setAssigning(false); }
+    try {
+      await crmApi.post('lead/assign', { leadIds: selectedKeys, employeeId });
+      message.success('Leads assigned successfully');
+      setSelectedKeys([]);
+      await fetchLeads();
+    } catch (e) {
+      message.error(e.response?.data?.message || 'Assignment failed');
+    } finally {
+      setAssigning(false);
+    }
   };
+  const [params, setParams] = useSearchParams();
+  const board = params.get('board') === '1';
+  const setBoard = (on) => setParams(on ? { board: '1' } : {});
+  const [query, setQuery] = useState(params.get('search') || '');
+  const [segment, setSegment] = useState('All leads');
+  const [advanced, setAdvanced] = useState(false);
+  const [sort, setSort] = useState('Newest');
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(t);
+  }, []);
+  const [exporting, setExporting] = useState(false);
+  const [duplicateIds, setDuplicateIds] = useState(new Set());
+  const [duplicatesOnly, setDuplicatesOnly] = useState(false);
+  const [activeFilters, setActiveFilters] = useState({});
   const [leads, setLeads] = useState([]);
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10 });
   const [loading, setLoading] = useState(true);
   const [searchParams] = useSearchParams();
-  const searchQuery = searchParams.get('search') || '';
+  useEffect(() => setQuery(searchParams.get('search') || ''), [searchParams]);
 
   const [review, setReview] = useState(null);
   const [deleting, setDeleting] = useState(false);
   useEffect(() => {
     setSelectedKeys([]);
     setReview(null);
-    setPagination(previous => ({ ...previous, current: 1 }));
-  }, [searchQuery, notInterestedOnly]);
+    setPagination((previous) => ({ ...previous, current: 1 }));
+  }, [query, notInterestedOnly, duplicatesOnly, board, segment, activeFilters, sort]);
 
   const deleteSelected = async () => {
     if (!review?.length || deleting) return;
     setDeleting(true);
     try {
-      const { data } = await crmApi.post('lead/bulk-delete', { leadIds: review.map(row => row._id) });
+      const { data } = await crmApi.post('lead/bulk-delete', {
+        leadIds: review.map((row) => row._id),
+      });
       const count = data.deletedCount;
-      if (count === review.length) message.success(`Deleted ${count} ${count === 1 ? 'lead' : 'leads'}.`);
-      else message.warning(`Deleted ${count} of ${review.length} selected leads. Review the refreshed list.`);
-      setPagination(previous => ({ ...previous, current: 1 }));
+      if (count === review.length)
+        message.success(`Deleted ${count} ${count === 1 ? 'lead' : 'leads'}.`);
+      else
+        message.warning(
+          `Deleted ${count} of ${review.length} selected leads. Review the refreshed list.`
+        );
+      setPagination((previous) => ({ ...previous, current: 1 }));
     } catch (error) {
-      message.error(error.response?.data?.message || 'Could not confirm deletion. Check the lead list before retrying.');
+      message.error(
+        error.response?.data?.message ||
+          'Could not confirm deletion. Check the lead list before retrying.'
+      );
     } finally {
       setReview(null);
       setSelectedKeys([]);
@@ -59,7 +141,9 @@ const LeadDataTable = forwardRef(({ onEdit, onViewDetails, notInterestedOnly = f
     try {
       const response = await crmApi.get(`lead`);
       setSelectedKeys([]);
+      setDuplicateIds(new Set(response.data.duplicateIds || []));
       setLeads(response.data.data || []);
+      window.refreshNotifications?.();
     } catch (error) {
       console.error('Error fetching leads:', error);
       message.error('Failed to load leads');
@@ -69,7 +153,7 @@ const LeadDataTable = forwardRef(({ onEdit, onViewDetails, notInterestedOnly = f
   };
 
   useImperativeHandle(ref, () => ({
-    refresh: fetchLeads
+    refresh: fetchLeads,
   }));
 
   useEffect(() => {
@@ -89,32 +173,60 @@ const LeadDataTable = forwardRef(({ onEdit, onViewDetails, notInterestedOnly = f
 
   const pageLeads = filterLeadsByStatus(leads, notInterestedOnly);
 
-  const assignedToFilters = [...new Set(
-    pageLeads.map(lead => lead.assignedTo).filter(name => name && name.trim() !== '')
-  )].sort().map(name => ({ text: name, value: name }));
-
-  const statusFilters = [
-    { text: 'New', value: 'new' },
-    { text: 'Contacted', value: 'contacted' },
-    { text: 'Qualified', value: 'qualified' },
-    { text: 'Won', value: 'won' },
-    ...(notInterestedOnly ? [{ text: 'Not Interested', value: 'not_interested' }] : []),
-  ];
-  const filteredLeads = searchQuery
-  ? pageLeads.filter(lead => {
-      const q = searchQuery.toLowerCase();
-      return (
-        (lead.leadName && lead.leadName.toLowerCase().includes(q)) ||
-        (lead.phone && lead.phone.toLowerCase().includes(q)) ||
-        (lead.email && lead.email.toLowerCase().includes(q)) ||
-        (lead.assignedTo && lead.assignedTo.toLowerCase().includes(q))
-      );
-    })
-  : pageLeads;
-
+  const groups = {
+    'All leads': () => true,
+    'Due today': (row) => pending(row).some((f) => dayjs(f.date).isSame(dayjs(now), 'day')),
+    'Hot leads': (row) => row.priority === 'Hot',
+    Overdue: (row) => pending(row).some((f) => Date.parse(f.date) < now),
+  };
+  const options = (key) =>
+    [
+      ...new Set(
+        pageLeads
+          .flatMap((x) => (key === 'location' ? [x.city, x.district, x.projectState] : [x[key]]))
+          .filter(Boolean)
+      ),
+    ]
+      .sort((a, b) => String(a).localeCompare(String(b), 'en', { numeric: true }))
+      .map((value) => ({ label: key === 'status' ? stageLabel(value) : value, value }));
+  const term = query.trim().toLowerCase();
+  const matchingRows = pageLeads.filter(
+    (row) =>
+      groups[segment](row) &&
+      (!duplicatesOnly || duplicateIds.has(row._id)) &&
+      (!term ||
+        [row.leadName, row.phone, row.email, row.assignedTo, locationOf(row)].some((v) =>
+          String(v || '')
+            .toLowerCase()
+            .includes(term)
+        ) ||
+        (/^[+0-9 ()-]+$/.test(term) &&
+          term.replace(/\D/g, '') &&
+          String(row.phone || '')
+            .replace(/\D/g, '')
+            .includes(term.replace(/\D/g, '')))) &&
+      Object.entries(activeFilters).every(
+        ([key, value]) =>
+          !value ||
+          (key === 'location'
+            ? [row.city, row.district, row.projectState].includes(value)
+            : row[key] === value)
+      )
+  );
+  if (sort === 'Name') matchingRows.sort((a, b) => a.leadName.localeCompare(b.leadName));
+  if (sort === 'Capacity') matchingRows.sort((a, b) => (b.capacityTpd || 0) - (a.capacityTpd || 0));
+  if (sort === 'Next follow-up')
+    matchingRows.sort(
+      (a, b) =>
+        (Date.parse(pending(a)[0]?.date) || Infinity) -
+        (Date.parse(pending(b)[0]?.date) || Infinity)
+    );
+  const size = pagination.pageSize,
+    current = Math.max(1, Math.min(pagination.current, Math.ceil(matchingRows.length / size)));
+  const page = matchingRows.slice((current - 1) * size, current * size);
   const startReview = () => {
     const ids = new Set(selectedKeys);
-    const rows = filteredLeads.filter(row => ids.has(row._id));
+    const rows = matchingRows.filter((row) => ids.has(row._id));
     if (rows.length !== ids.size) {
       setSelectedKeys([]);
       return message.warning('The list changed. Select the leads again.');
@@ -122,163 +234,348 @@ const LeadDataTable = forwardRef(({ onEdit, onViewDetails, notInterestedOnly = f
     setReview(rows);
   };
 
-  const serviceTypeFilters = [
-    { text: 'Lithium Recycling', value: 'Lithium Recycling' },
-    { text: 'Tyre Recycling', value: 'Tyre Recycling' },
-    { text: 'Plastic Recycling', value: 'Plastic Recycling' },
-    { text: 'E-waste Recycling', value: 'E-waste Recycling' },
-    { text: 'RVSF', value: 'RVSF' },
-    { text: 'Biogas', value: 'Biogas' },
-    { text: 'Digital Marketing', value: 'Digital Marketing' },
-    { text: 'Restaurant & Cafe Setup', value: 'Restaurant & Cafe Setup' },
-    { text: 'Licence', value: 'Licence' },
-    { text: 'Other', value: 'Other' },
-  ];
-
-  const columns = [
-    { title: 'S. No.', key: 'serial', render: (_, __, index) => (pagination.current - 1) * pagination.pageSize + index + 1 },
-    { title: 'Lead Name', dataIndex: 'leadName', key: 'leadName' },
-    {
-      title: 'Assigned To',
-      dataIndex: 'assignedTo',
-      key: 'assignedTo',
-      filters: assignedToFilters,
-      onFilter: (value, record) => record.assignedTo === value,
-    },
-    {
-      title: 'Service Type',
-      dataIndex: 'serviceType',
-      key: 'serviceType',
-      filters: serviceTypeFilters,
-      onFilter: (value, record) => record.serviceType === value,
-      render: (serviceType, record) =>
-        serviceType === 'Other' ? (record.otherServiceType || 'Other') : (serviceType || '-'),
-    },
-    { title: 'Phone', dataIndex: 'phone', key: 'phone' },
-    { title: 'Email', dataIndex: 'email', key: 'email' },
-    {
-      title: 'Status',
-      dataIndex: 'status',
-      key: 'status',
-      filters: statusFilters,
-      onFilter: (value, record) => record.status === value,
-      render: (status) => {
-        const colorMap = {
-          new: 'blue',
-          contacted: 'gold',
-          qualified: 'purple',
-          won: 'green',
-          not_interested: 'red',
-        };
-        const labelMap = {
-          new: 'New',
-          contacted: 'Contacted',
-          qualified: 'Qualified',
-          won: 'Won',
-          not_interested: 'Not Interested',
-        };
-        return <Tag color={colorMap[status] || 'default'}>{labelMap[status] || status}</Tag>;
-      },
-    },
-    {
-      title: 'Follow-up Date',
-      key: 'followUpDate',
-      render: (_, record) => {
-        if (!record.followUps || record.followUps.length === 0) return '-';
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const upcoming = record.followUps
-          .filter(fu => fu.date && new Date(fu.date) >= today)
-          .sort((a, b) => new Date(b.date) - new Date(a.date));
-        if (upcoming.length > 0) {
-          return new Date(upcoming[0].date).toLocaleString();
-        }
-        return '-';
-      },
-    },
-    {
-      title: 'Latest Update',
-      key: 'latestUpdate',
-      render: (_, record) => {
-        if (!record.updates || record.updates.length === 0) return '-';
-        const sorted = [...record.updates].sort((a, b) => new Date(b.date) - new Date(a.date));
-        const latest = sorted[0];
-        return latest.message.length > 40
-          ? latest.message.substring(0, 40) + '...'
-          : latest.message;
-      },
-    },
-    {
-      title: 'Action',
-      key: 'action',
-      render: (_, record) => (
-        <Space size="small">
-          <Button size="small" onClick={(e) => { e.stopPropagation(); onEdit(record); }}>
-            Edit
-          </Button>
-          {isAdmin && <Popconfirm
-            title="Delete this lead?"
-            okText="Yes"
-            cancelText="No"
-            onConfirm={(e) => { e.stopPropagation(); handleDelete(record._id); }}
-            onCancel={(e) => e.stopPropagation()}
-          >
-            <Button size="small" danger onClick={(e) => e.stopPropagation()}>
-              Delete
-            </Button>
-          </Popconfirm>}
-        </Space>
-      ),
-    },
-  ];
-
+  const chosen = new Set(selectedKeys);
+  const exportRows = chosen.size ? matchingRows.filter((row) => chosen.has(row._id)) : matchingRows;
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      const result = await crmApi.post(
+        'lead/export',
+        { leadIds: exportRows.map((row) => row._id) },
+        { responseType: 'blob' }
+      );
+      const url = URL.createObjectURL(result.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Compliance-Mate-Leads.xlsx';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch {
+      message.error('Export failed. Refresh your leads and try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
+  if (board && !notInterestedOnly)
+    return (
+      <>
+        <Button onClick={() => setBoard(false)}>Back to list</Button>
+        <Pipeline rows={matchingRows} refresh={fetchLeads} view={onViewDetails} edit={onEdit} />
+      </>
+    );
+  const icons = [TeamOutlined, CalendarOutlined, FireOutlined, ClockCircleOutlined];
+  const checked = page.filter((row) => chosen.has(row._id)).length;
+  function select(rows, add) {
+    const next = new Set(chosen);
+    rows.forEach((row) => (add ? next.add(row._id) : next.delete(row._id)));
+    setSelectedKeys([...next]);
+  }
+  function reset() {
+    setQuery('');
+    setActiveFilters({});
+    setSegment('All leads');
+    setDuplicatesOnly(false);
+    setSort('Newest');
+    setParams({});
+  }
   return (
     <>
-    {isAdmin && <Space wrap style={{ marginBottom: 16 }}>
-      <span>{selectedKeys.length} selected</span>
-      <Select style={{ minWidth: 260 }} placeholder="Assign to employee" value={employeeId} onChange={setEmployeeId} options={employees.filter(x => x.enabled).map(x => ({ value: x._id, label: `${x.name} ${x.surname || ''} — ${x.email}` }))} />
-      <Button type="primary" onClick={assignSelected} loading={assigning} disabled={deleting || !selectedKeys.length || !employeeId}>Assign Selected Leads</Button>
-      <Button danger onClick={startReview} disabled={!selectedKeys.length || selectedKeys.length > 500 || loading || assigning || deleting}>
-        Delete Selected Leads
-      </Button>
-      {selectedKeys.length > 500 && <span>Select up to 500 leads per deletion.</span>}
-      <Button onClick={() => setSelectedKeys([])} disabled={!selectedKeys.length}>Clear Selection</Button>
-    </Space>}
-    {isAdmin && review && (
-      <Modal open title={`Delete ${review.length} selected ${review.length === 1 ? 'lead' : 'leads'}?`}
-        okText="Delete permanently" okButtonProps={{ danger: true }} confirmLoading={deleting}
-        onOk={deleteSelected} onCancel={() => !deleting && setReview(null)}
-        cancelButtonProps={{ disabled: deleting }} maskClosable={false} closable={!deleting}>
-        <p>This permanently deletes the leads listed below, including their notes and follow-ups. This cannot be undone.</p>
-        <ol style={{ maxHeight: '35vh', overflowY: 'auto', overflowWrap: 'anywhere' }}>
-          {review.map(row => <li key={row._id}>{row.leadName || 'Unnamed lead'} — {row.phone || row.email || row._id}</li>)}
-        </ol>
-      </Modal>
-    )}
-    <Table
-      rowSelection={isAdmin ? { selectedRowKeys: selectedKeys, onChange: setSelectedKeys, selections: [Table.SELECTION_ALL, Table.SELECTION_NONE] } : undefined}
-      columns={columns}
-      pagination={{ ...pagination, showSizeChanger: true }}
-      onChange={(nextPagination, filters, sorter, extra) => {
-        if (extra.action === 'filter') setSelectedKeys([]);
-        setPagination({ current: nextPagination.current, pageSize: nextPagination.pageSize });
-      }}
-      dataSource={filteredLeads}
-      loading={loading}
-      rowKey="_id"
-      onRow={(record) => ({
-        onClick: (e) => {
-          const isActionClick = e.target.closest('button, .ant-table-selection-column') || e.target.closest('.ant-popconfirm');
-          if (!isActionClick) {
-            onViewDetails(record);
-          }
-        },
-        style: { cursor: 'pointer' }
-      })}
-      scroll={{ x: true }}
-    />
+      <div className="cm-stats">
+        {Object.entries(groups).map(([title, match], i) => {
+          const Icon = icons[i];
+          return (
+            <button
+              key={title}
+              className={'cm-stat ' + (segment === title ? 'active' : '')}
+              onClick={() => setSegment(title === segment ? 'All leads' : title)}
+            >
+              <i>
+                <Icon />
+              </i>
+              <div>
+                <small>{title}</small>
+                <strong>{pageLeads.filter(match).length}</strong>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+      <div className="cm-card" style={{ padding: 0 }}>
+        {isAdmin && (
+          <div className="cm-line" style={{ padding: '14px 14px 0', margin: 0 }}>
+            <LeadAdmin refresh={fetchLeads} />
+          </div>
+        )}
+        <div className="cm-line" style={{ padding: 14, margin: 0 }}>
+          <Input
+            prefix={<SearchOutlined />}
+            placeholder="Search name, phone, email or location"
+            allowClear
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            style={{ flex: '1 1 245px', minWidth: 0 }}
+          />
+          <Button icon={<FilterOutlined />} onClick={() => setAdvanced(!advanced)}>
+            Filters {Object.values(activeFilters).filter(Boolean).length || ''}
+          </Button>
+          <Button
+            type={duplicatesOnly ? 'primary' : 'default'}
+            onClick={() => setDuplicatesOnly(!duplicatesOnly)}
+          >
+            Duplicates ({pageLeads.filter((row) => duplicateIds.has(row._id)).length})
+          </Button>
+          {!notInterestedOnly && <Button onClick={() => setBoard(true)}>Sales pipeline</Button>}
+          {isAdmin && (
+            <Button
+              icon={<DownloadOutlined />}
+              loading={exporting}
+              disabled={!exportRows.length || exportRows.length > 10000}
+              onClick={exportExcel}
+            >
+              Excel ({exportRows.length})
+            </Button>
+          )}
+          {isAdmin && duplicatesOnly && (
+            <span className="cm-muted">
+              Use Clean duplicates to keep one contact in each group.
+            </span>
+          )}
+          {(term ||
+            duplicatesOnly ||
+            segment !== 'All leads' ||
+            Object.values(activeFilters).some(Boolean)) && (
+            <Button type="link" onClick={reset}>
+              Reset
+            </Button>
+          )}
+        </div>
+        {advanced && (
+          <div className="cm-line" style={{ padding: '0 14px' }}>
+            {Object.entries({
+              status: 'Stage',
+              assignedTo: 'Owner',
+              priority: 'Priority',
+              location: 'Location',
+              serviceType: 'Service',
+              capacityTpd: 'TPD',
+            }).map(([key, label]) => (
+              <Select
+                key={key}
+                placeholder={label}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                value={activeFilters[key]}
+                style={{ flex: '1 1 130px', minWidth: 0 }}
+                options={options(key)}
+                onChange={(v) => setActiveFilters({ ...activeFilters, [key]: v })}
+              />
+            ))}
+            <Select
+              aria-label="Sort leads"
+              style={{ width: 155 }}
+              value={sort}
+              onChange={setSort}
+              options={['Newest', 'Name', 'Capacity', 'Next follow-up'].map((value) => ({ value }))}
+            />
+          </div>
+        )}
+        {(isAdmin || manager) && (
+          <div className="cm-line" style={{ padding: '0 14px' }}>
+            <Checkbox
+              aria-label="Select page"
+              checked={!!page.length && checked === page.length}
+              indeterminate={checked > 0 && checked < page.length}
+              onChange={(e) => select(page, e.target.checked)}
+            >
+              Select page
+            </Checkbox>
+            <span className="cm-muted">{chosen.size} selected</span>
+            {chosen.size > 0 && (
+              <>
+                <Button size="small" onClick={() => select(matchingRows, true)}>
+                  Select all {matchingRows.length}
+                </Button>
+                <Select
+                  style={{ width: 175 }}
+                  value={employeeId}
+                  placeholder="Assign to"
+                  onChange={setEmployeeId}
+                  options={employees
+                    .filter((e) => e.enabled)
+                    .map((e) => ({
+                      value: e._id,
+                      label: [e.name, e.surname].filter(Boolean).join(' '),
+                    }))}
+                />
+                <Button
+                  onClick={assignSelected}
+                  loading={assigning}
+                  disabled={!employeeId || chosen.size > 500}
+                >
+                  Assign
+                </Button>
+                {isAdmin && (
+                  <Button
+                    danger
+                    onClick={startReview}
+                    disabled={duplicatesOnly || chosen.size > 500 || assigning || deleting}
+                  >
+                    Delete selected
+                  </Button>
+                )}
+                <Button onClick={() => setSelectedKeys([])}>Clear</Button>
+                {chosen.size > 500 && <span>Assign or delete up to 500 at a time.</span>}
+              </>
+            )}
+          </div>
+        )}
+        {isAdmin && review && (
+          <Modal
+            open
+            title={`Delete ${review.length} selected ${review.length === 1 ? 'lead' : 'leads'}?`}
+            okText="Delete permanently"
+            okButtonProps={{ danger: true }}
+            confirmLoading={deleting}
+            onOk={deleteSelected}
+            onCancel={() => !deleting && setReview(null)}
+            cancelButtonProps={{ disabled: deleting }}
+            maskClosable={false}
+            closable={!deleting}
+          >
+            <p>
+              This permanently deletes the leads listed below, including their notes and follow-ups.
+              This cannot be undone.
+            </p>
+            <ol style={{ maxHeight: '35vh', overflowY: 'auto', overflowWrap: 'anywhere' }}>
+              {review.map((row) => (
+                <li key={row._id}>
+                  {row.leadName || 'Unnamed lead'} — {row.phone || row.email || row._id}
+                </li>
+              ))}
+            </ol>
+          </Modal>
+        )}
+        <div className="cm-row cm-label">
+          {[
+            'Lead & contact',
+            'Project',
+            'Stage / priority',
+            'Assigned to',
+            'Next follow-up',
+            'Actions',
+          ].map((t) => (
+            <span key={t}>{t}</span>
+          ))}
+        </div>
+        <Spin spinning={loading}>
+          {!page.length && !loading && (
+            <Empty style={{ padding: 24 }} description="No matching leads" />
+          )}
+          {page.map((row) => {
+            const next = pending(row)[0],
+              phone = String(row.phone || '').replace(/^p:/i, '');
+            return (
+              <article className="cm-row" key={row._id}>
+                <div className="cm-stack">
+                  {(isAdmin || manager) && (
+                    <Checkbox
+                      aria-label={'Select ' + row.leadName}
+                      checked={chosen.has(row._id)}
+                      onChange={(e) => select([row], e.target.checked)}
+                    />
+                  )}
+                  <div>
+                    <button className="cm-text" onClick={() => onViewDetails(row)}>
+                      {row.leadName}
+                    </button>
+                    {duplicateIds.has(row._id) && <Tag color="orange">Duplicate</Tag>}
+                    <div>
+                      <a href={'tel:' + phone}>{phone}</a>
+                    </div>
+                    <div className="cm-muted">{row.email}</div>
+                  </div>
+                </div>
+                <div>
+                  <b>
+                    {row.capacityTpd ? row.capacityTpd + ' TPD · ' : ''}
+                    {row.otherServiceType || row.serviceType || '—'}
+                  </b>
+                  <div className="cm-muted">{locationOf(row)}</div>
+                </div>
+                <div>
+                  <Tag color={statuses.find((x) => x.value === row.status)?.color}>
+                    {stageLabel(row.status)}
+                  </Tag>
+                  <div className="cm-muted">{row.priority && row.priority + ' priority'}</div>
+                </div>
+                <div>{row.assignedTo || 'Unassigned'}</div>
+                <div>
+                  {next ? (
+                    <>
+                      <b style={{ color: Date.parse(next.date) < now ? '#b8384a' : '#087965' }}>
+                        {dayjs(next.date).format('D MMM, h:mm A')}
+                      </b>
+                      <div className="cm-muted">{next.message?.slice(0, 48)}</div>
+                    </>
+                  ) : (
+                    <Link to={'/tasks?lead=' + row._id}>+ Schedule</Link>
+                  )}
+                </div>
+                <Space size={4}>
+                  <Button
+                    aria-label={'Edit ' + row.leadName}
+                    icon={<EditOutlined />}
+                    onClick={() => onEdit(row)}
+                  />
+                  <Dropdown
+                    trigger={['click']}
+                    menu={{
+                      items: [
+                        { key: 'view', label: 'View details', onClick: () => onViewDetails(row) },
+                        {
+                          key: 'task',
+                          label: <Link to={'/tasks?lead=' + row._id}>Add follow-up</Link>,
+                        },
+                        {
+                          key: 'contact',
+                          label: <Link to={'/clients?lead=' + row._id}>Contact & files</Link>,
+                        },
+                        ...(isAdmin
+                          ? [
+                              {
+                                key: 'delete',
+                                danger: true,
+                                label: 'Delete',
+                                onClick: () => setReview([row]),
+                              },
+                            ]
+                          : []),
+                      ],
+                    }}
+                  >
+                    <Button aria-label={'Options for ' + row.leadName} icon={<MoreOutlined />} />
+                  </Dropdown>
+                </Space>
+              </article>
+            );
+          })}
+        </Spin>
+        <div className="cm-line cm-between" style={{ padding: 14, margin: 0 }}>
+          <span className="cm-muted">{matchingRows.length} leads</span>
+          <Pagination
+            responsive
+            current={current}
+            pageSize={size}
+            total={matchingRows.length}
+            showSizeChanger
+            onChange={(current, pageSize) => setPagination({ current, pageSize })}
+          />
+        </div>
+      </div>
     </>
   );
 });
-
 export default LeadDataTable;

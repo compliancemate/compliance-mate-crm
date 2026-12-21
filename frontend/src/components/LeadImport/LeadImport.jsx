@@ -3,7 +3,6 @@ import { UploadOutlined } from '@ant-design/icons';
 import { BASE_URL } from '@/config/serverApiConfig';
 import storePersist from '@/redux/storePersist';
 
-
 export default function LeadImport({ onSuccess }) {
   const auth = storePersist.get('auth');
 
@@ -19,8 +18,10 @@ export default function LeadImport({ onSuccess }) {
     },
     onChange(info) {
       if (info.file.status === 'done') {
-        const { imported, skippedCount } = info.file.response.result;
-        message.success(`Imported ${imported} leads, skipped ${skippedCount}`);
+        const { imported, skippedCount, duplicates = 0 } = info.file.response.result;
+        message.success(
+          `Imported ${imported} leads, skipped ${skippedCount} (duplicates: ${duplicates})`
+        );
         if (onSuccess) onSuccess();
       } else if (info.file.status === 'error') {
         console.error('Upload error details:', info.file.error, info.file.response);
@@ -31,7 +32,7 @@ export default function LeadImport({ onSuccess }) {
 
   return (
     <Upload {...props} accept=".csv,.xlsx,.xls">
-      <Button icon={<UploadOutlined />}>Import Leads from Sheet</Button>
+      <Button icon={<UploadOutlined />}>Import leads</Button>
     </Upload>
   );
 }

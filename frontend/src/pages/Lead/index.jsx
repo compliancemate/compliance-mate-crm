@@ -1,10 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Button, Modal, Descriptions, Tag, Space, Typography } from 'antd';
+import { stageLabel } from './leadStatus.mjs';
+import { fields, displayValue } from './qualification.mjs';
 import LeadDataTable from './LeadDataTable';
 import LeadForm from './LeadForm';
 import dayjs from 'dayjs';
 import LeadImport from '@/components/LeadImport/LeadImport';
-import { useSearchParams } from 'react-router-dom';
+import { pending } from '../Workspace/helpers.mjs';
+import { Link, useSearchParams } from 'react-router-dom';
 import { crmApi, accountApi } from '@/utils/crmApi';
 import { useRole } from '@/utils/roleAccess';
 
@@ -23,8 +26,9 @@ const Lead = ({ notInterestedOnly = false }) => {
   useEffect(() => {
     const openLeadId = searchParams.get('openLead');
     if (openLeadId) {
-      crmApi.get(`lead/${openLeadId}`)
-        .then(res => {
+      crmApi
+        .get(`lead/${openLeadId}`)
+        .then((res) => {
           setEditingLead(res.data.data);
           setIsModalOpen(true);
           searchParams.delete('openLead');
@@ -70,14 +74,31 @@ const Lead = ({ notInterestedOnly = false }) => {
 
   return (
     <>
-      <div style={{ marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h1>{notInterestedOnly ? 'Not Interested Leads' : 'Leads'}</h1>
-        {!notInterestedOnly && <Space>
-          {isAdmin && <LeadImport onSuccess={() => tableRef.current?.refresh()} />}
-          <Button type="primary" onClick={showModal}>
-            + Add New Lead
-          </Button>
-        </Space>}
+      <div
+        className="cm-title"
+        style={{
+          marginBottom: '20px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+        }}
+      >
+        <h1>
+          {notInterestedOnly
+            ? 'Not interested'
+            : searchParams.has('board')
+              ? 'Sales pipeline'
+              : 'Leads'}
+        </h1>
+        {!notInterestedOnly && (
+          <Space wrap>
+            {isAdmin && <LeadImport onSuccess={() => tableRef.current?.refresh()} />}
+            <Button type="primary" onClick={showModal}>
+              + Add New Lead
+            </Button>
+          </Space>
+        )}
       </div>
 
       <LeadDataTable
@@ -96,11 +117,7 @@ const Lead = ({ notInterestedOnly = false }) => {
         width={600}
         destroyOnClose
       >
-        <LeadForm
-          initialValues={editingLead}
-          isEdit={!!editingLead}
-          onSuccess={handleSuccess}
-        />
+        <LeadForm initialValues={editingLead} isEdit={!!editingLead} onSuccess={handleSuccess} />
       </Modal>
 
       {/* View Details Modal */}
@@ -112,96 +129,102 @@ const Lead = ({ notInterestedOnly = false }) => {
         width={700}
       >
         {viewingLead && (
-          <Descriptions column={2} bordered>
+          <Descriptions column={{ xs: 1, sm: 2 }} bordered style={{ overflowWrap: 'anywhere' }}>
             <Descriptions.Item label="Lead Name" span={2}>
               <strong>{viewingLead.leadName}</strong>
             </Descriptions.Item>
 
+            {fields
+              .filter((field) => displayValue(viewingLead[field.name]))
+              .map(({ name, label }) => (
+                <Descriptions.Item key={name} label={label} span={2}>
+                  {displayValue(viewingLead[name])}
+                </Descriptions.Item>
+              ))}
             <Descriptions.Item label="Assigned To">
               {viewingLead.assignedTo || '-'}
             </Descriptions.Item>
 
             <Descriptions.Item label="Service Type">
               {viewingLead.serviceType === 'Other'
-                ? (viewingLead.otherServiceType || 'Other')
-                : (viewingLead.serviceType || '-')}
+                ? viewingLead.otherServiceType || 'Other'
+                : viewingLead.serviceType || '-'}
             </Descriptions.Item>
 
-            <Descriptions.Item label="Phone">
-              {viewingLead.phone || '-'}
-            </Descriptions.Item>
+            <Descriptions.Item label="Phone">{viewingLead.phone || '-'}</Descriptions.Item>
 
-            <Descriptions.Item label="Email">
-              {viewingLead.email || '-'}
-            </Descriptions.Item>
+            <Descriptions.Item label="Email">{viewingLead.email || '-'}</Descriptions.Item>
 
-            <Descriptions.Item label="Source">
-              {viewingLead.source || '-'}
-            </Descriptions.Item>
             <Descriptions.Item label="Lead Received">
-              {viewingLead.submittedAt ? dayjs(viewingLead.submittedAt).format('DD/MM/YYYY hh:mm A') : '-'}
-            </Descriptions.Item>
-            <Descriptions.Item label="Landing Page" span={2}>
-              {viewingLead.pageUrl || '-'}
+              {viewingLead.submittedAt
+                ? dayjs(viewingLead.submittedAt).format('DD/MM/YYYY hh:mm A')
+                : '-'}
             </Descriptions.Item>
             <Descriptions.Item label="Original Enquiry" span={2}>
               {viewingLead.message || '-'}
             </Descriptions.Item>
 
             <Descriptions.Item label="Status">
-              {(() => {
-                const colorMap = {
-                  new: 'blue',
-                  contacted: 'gold',
-                  qualified: 'purple',
-                  won: 'green',
-                  not_interested: 'red',
-                };
-                const labelMap = {
-                  new: 'New',
-                  contacted: 'Contacted',
-                  qualified: 'Qualified',
-                  won: 'Won',
-                  not_interested: 'Not Interested',
-                };
-                return <Tag color={colorMap[viewingLead.status] || 'default'}>{labelMap[viewingLead.status] || viewingLead.status}</Tag>;
-              })()}
+              <Tag>{stageLabel(viewingLead.status)}</Tag>
             </Descriptions.Item>
-
-            <Descriptions.Item label="Follow-up Date">
-              {(() => {
-                if (!viewingLead.followUps || viewingLead.followUps.length === 0) return '-';
-
-                const today = new Date();
-                const upcoming = viewingLead.followUps
-                  .filter(fu => fu.date && new Date(fu.date) >= today)
-                  .sort((a, b) => new Date(b.date) - new Date(a.date));
-
-                return upcoming.length > 0
-                  ? dayjs(upcoming[0].date).format('DD/MM/YYYY hh:mm A')
-                  : '-';
-              })()}
+            <Descriptions.Item label="Project value">
+              {viewingLead.projectValue != null
+                ? '₹' + viewingLead.projectValue.toLocaleString('en-IN')
+                : '—'}
             </Descriptions.Item>
+            {viewingLead.lostReason && (
+              <Descriptions.Item label="Reason lost" span={2}>
+                {viewingLead.lostReason}
+              </Descriptions.Item>
+            )}
+            {!!viewingLead.stageHistory?.length && (
+              <Descriptions.Item label="Stage history" span={2}>
+                {viewingLead.stageHistory
+                  .slice()
+                  .reverse()
+                  .map((item, index) => (
+                    <div key={item._id || index}>
+                      {dayjs(item.at).format('DD MMM YYYY, HH:mm')} · {item.by} ·{' '}
+                      {item.from && stageLabel(item.from) + ' → '}
+                      {stageLabel(item.to)} {item.reason}
+                    </div>
+                  ))}
+              </Descriptions.Item>
+            )}
 
-            <Descriptions.Item label="Follow-up Message" span={2}>
-              {(() => {
-                if (!viewingLead.followUps || viewingLead.followUps.length === 0)
-                  return 'No message added';
-
-                const today = new Date();
-                const upcoming = viewingLead.followUps
-                  .filter(fu => fu.date && new Date(fu.date) >= today)
-                  .sort((a, b) => new Date(b.date) - new Date(a.date));
-
-                return upcoming.length > 0 && upcoming[0].message
-                  ? upcoming[0].message
-                  : 'No message added';
-              })()}
+            <Descriptions.Item label="Next follow-up" span={2}>
+              {pending(viewingLead)[0]
+                ? dayjs(pending(viewingLead)[0].date).format('DD MMM YYYY, h:mm A') +
+                  ' · ' +
+                  pending(viewingLead)[0].message
+                : 'None scheduled'}
+            </Descriptions.Item>
+            <Descriptions.Item label="Quick actions" span={2}>
+              <Space wrap>
+                <Link to={'/tasks?lead=' + viewingLead._id}>Schedule task</Link>
+                <Link to={'/clients?lead=' + viewingLead._id}>
+                  {viewingLead.status === 'won' && !viewingLead.converted
+                    ? 'Convert to client'
+                    : 'WhatsApp / email'}
+                </Link>
+                <Link to={'/documents?lead=' + viewingLead._id}>Documents</Link>
+                <Button
+                  onClick={() => {
+                    handleDetailCancel();
+                    handleEdit(viewingLead);
+                  }}
+                >
+                  Edit
+                </Button>
+              </Space>
             </Descriptions.Item>
             <Descriptions.Item label="Latest Update" span={2}>
               {(() => {
-                if (!viewingLead.updates || viewingLead.updates.length === 0) return 'No updates added';
-                const sorted = [...viewingLead.updates].sort((a, b) => new Date(b.date) - new Date(a.date));
+                if (!viewingLead.updates || viewingLead.updates.length === 0)
+                  return 'No updates added';
+                const sorted = [...viewingLead.updates].sort(
+                  (a, b) => new Date(b.date) - new Date(a.date)
+                );
                 const latest = sorted[0];
                 return (
                   <>

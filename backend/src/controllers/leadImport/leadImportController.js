@@ -1,8 +1,24 @@
+const { insert } = require('../../services/leadAllocation');
 const xlsx = require('xlsx');
+const { contacts, contactIndex } = require('../erpControllers/leadTools');
 const fs = require('fs');
 const Lead = require('../../models/erpModels/Lead');
 
-const VALID_SERVICE_TYPES = ["Lithium Recycling", "Tyre Recycling", "Biogas", "Plastic Recycling", "E-waste Recycling", "RVSF", "Used Oil Recycling", "EPR Compliance", "Environmental Licensing", "Digital Marketing", "Restaurant & Cafe Setup", "Licence", "Other"];
+const VALID_SERVICE_TYPES = [
+  'Lithium Recycling',
+  'Tyre Recycling',
+  'Biogas',
+  'Plastic Recycling',
+  'E-waste Recycling',
+  'RVSF',
+  'Used Oil Recycling',
+  'EPR Compliance',
+  'Environmental Licensing',
+  'Digital Marketing',
+  'Restaurant & Cafe Setup',
+  'Licence',
+  'Other',
+];
 
 exports.importLeads = async (req, res) => {
   try {
@@ -15,24 +31,41 @@ exports.importLeads = async (req, res) => {
     const sheetName = workbook.SheetNames[0];
     const rows = xlsx.utils.sheet_to_json(workbook.Sheets[sheetName]);
 
-    const employees = await require('mongoose').model('Admin').find({ role: 'employee', enabled: true, removed: false });
+    const employees = await require('mongoose')
+      .model('Admin')
+      .find({ role: 'employee', enabled: true, removed: false });
+    const seen = await contactIndex();
     let imported = 0;
     let skipped = [];
 
     for (const row of rows) {
-      const rawAssignedTo = row['Assigned To'] || row['assignedTo'] || row['Employee'] || row['employee'];
+      const rawAssignedTo =
+        row['Assigned To'] || row['assignedTo'] || row['Employee'] || row['employee'];
 
-      const accountMatches = employees.filter(user =>
-        [user.name, [user.name, user.surname].filter(Boolean).join(' '), user.email]
-          .some(name => name.toLowerCase() === String(rawAssignedTo || '').trim().toLowerCase()));
+      const accountMatches = employees.filter((user) =>
+        [user.name, [user.name, user.surname].filter(Boolean).join(' '), user.email].some(
+          (name) =>
+            name.toLowerCase() ===
+            String(rawAssignedTo || '')
+              .trim()
+              .toLowerCase()
+        )
+      );
       const account = accountMatches.length === 1 ? accountMatches[0] : null;
       const VALID_STATUSES = ['new', 'contacted', 'qualified', 'won', 'not_interested'];
-      const rawStatus = String(row['Status'] || row['status'] || '').trim().toLowerCase().replace(/\s+/g, '_');
+      const rawStatus = String(row['Status'] || row['status'] || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, '_');
       const matchedStatus = VALID_STATUSES.includes(rawStatus) ? rawStatus : 'new';
 
       const rawServiceType = row['Service Type'] || row['serviceType'] || row['Service'];
       const matchedServiceType = VALID_SERVICE_TYPES.find(
-        type => type.toLowerCase() === String(rawServiceType || '').trim().toLowerCase()
+        (type) =>
+          type.toLowerCase() ===
+          String(rawServiceType || '')
+            .trim()
+            .toLowerCase()
       );
 
       const rawUpdate = row['Update'] || row['update'] || row['Notes'] || row['notes'];
@@ -41,15 +74,16 @@ exports.importLeads = async (req, res) => {
         leadName: row['Name'] || row['name'] || row['Lead Name'] || row['leadName'],
         email: row['Email'] || row['email'],
         phone: String(row['Phone'] || row['phone'] || ''),
-        assignedTo: account ? [account.name, account.surname].filter(Boolean).join(' ') : String(rawAssignedTo || '').trim(),
+        assignedTo: account
+          ? [account.name, account.surname].filter(Boolean).join(' ')
+          : String(rawAssignedTo || '').trim(),
         assignedUser: account ? account._id : null,
         createdBy: req.admin._id,
         serviceType: matchedServiceType || undefined,
         status: matchedStatus,
         source: row['Source'] || row['source'] || 'Sheet Import',
-        updates: rawUpdate && String(rawUpdate).trim()
-          ? [{ message: String(rawUpdate).trim() }]
-          : [],
+        updates:
+          rawUpdate && String(rawUpdate).trim() ? [{ message: String(rawUpdate).trim() }] : [],
       };
 
       if (!leadData.leadName) {
@@ -57,15 +91,15 @@ exports.importLeads = async (req, res) => {
         continue;
       }
 
-      if (leadData.email) {
-        const exists = await Lead.findOne({ email: leadData.email });
-        if (exists) {
-          skipped.push({ row, reason: 'Duplicate email' });
-          continue;
-        }
+      const keys = contacts(leadData);
+      if (keys.some((key) => seen.has(key))) {
+        skipped.push({ reason: 'Duplicate phone or email' });
+        continue;
       }
-
-      await Lead.create(leadData);
+      if (!(await insert(leadData, 'import', seen))) {
+        skipped.push({ reason: 'Duplicate phone or email' });
+        continue;
+      }
       imported++;
     }
 
@@ -73,7 +107,12 @@ exports.importLeads = async (req, res) => {
 
     res.json({
       success: true,
-      result: { imported, skippedCount: skipped.length, skipped },
+      result: {
+        imported,
+        duplicates: skipped.filter((item) => item.reason.startsWith('Duplicate')).length,
+        skippedCount: skipped.length,
+        skipped,
+      },
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

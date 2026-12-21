@@ -1,9 +1,12 @@
 const router = require('express').Router();
 const c = require('../../controllers/erpControllers/leadController');
 const { requireAdmin } = require('../../middlewares/roleAccess');
+router.use('/admin', require('./leadAdmin'));
 router.get('/dashboard', c.dashboard);
 router.post('/bulk-delete', requireAdmin, c.bulkDelete);
-router.post('/assign', requireAdmin, c.assign);
+router.post('/export', requireAdmin, c.exportLeads);
+router.use('/work', require('./work'));
+router.post('/assign', c.assign);
 router.post('/', c.create);
 router.get('/', c.list);
 router.get('/:id', c.read);

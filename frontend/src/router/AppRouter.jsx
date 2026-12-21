@@ -14,11 +14,32 @@ export default function AppRouter() {
   const { app } = appContextAction;
 
   const { isAdmin } = useRole();
-  const employeePaths = ['/', '/login', '/logout', '/profile', '/lead', '/not-interested-leads', '/about', '*'];
+  const employeePaths = [
+    '/tasks',
+    '/projects',
+    '/clients',
+    '/documents',
+    '/billing',
+    '/reports',
+    '/',
+    '/login',
+    '/logout',
+    '/profile',
+    '/lead',
+    '/not-interested-leads',
+    '/about',
+    '*',
+  ];
   const routesList = [];
 
   Object.entries(routes).forEach(([key, value]) => {
-    routesList.push(...value.map(route => !isAdmin && !employeePaths.includes(route.path) ? { ...route, element: <Navigate to="/" replace /> } : route));
+    routesList.push(
+      ...value.map((route) =>
+        !isAdmin && !employeePaths.includes(route.path)
+          ? { ...route, element: <Navigate to="/" replace /> }
+          : route
+      )
+    );
   });
 
   function getAppNameByPath(path) {

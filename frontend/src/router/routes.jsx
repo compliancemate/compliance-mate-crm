@@ -22,13 +22,16 @@ const Settings = lazy(() => import('@/pages/Settings/Settings'));
 const Profile = lazy(() => import('@/pages/Profile'));
 const About = lazy(() => import('@/pages/About'));
 
+const Workspace = lazy(() => import('@/pages/Workspace'));
 let routes = {
   expense: [],
   default: [
     { path: '/login', element: <Navigate to="/" /> },
     { path: '/logout', element: <Logout /> },
     { path: '/about', element: <About /> },
-    { path: '/', element: <RoleDashboard /> },
+    ...['/', '/tasks', '/projects', '/clients', '/documents', '/billing', '/reports'].map(
+      (path) => ({ path, element: <Workspace key={path} /> })
+    ),
     { path: '/employees', element: <Employees /> },
     { path: '/customer', element: <Customer /> },
     {

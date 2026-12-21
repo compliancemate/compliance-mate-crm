@@ -27,6 +27,11 @@ const adminSchema = new Schema({
     type: Date,
     default: Date.now,
   },
+  duty: {
+    type: String,
+    enum: ['Sales manager', 'Project manager', 'Accounts', 'Sales executive'],
+    default: 'Sales executive',
+  },
   role: {
     type: String,
     default: 'owner',

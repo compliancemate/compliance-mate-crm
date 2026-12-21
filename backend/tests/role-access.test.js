@@ -33,6 +33,11 @@ for(const [Model,store] of [[User,users],[Password,passwords],[Lead,leads]]) {
  Model.findByIdAndDelete=async key=>{const i=store.findIndex(x=>same(x._id,key));return i>=0?store.splice(i,1)[0]:null;};
 }
 for(const u of users)u.save=async function(){return this;};
+Lead.deleteMany = async filter => {
+ const before = leads.length;
+ for (let i = leads.length - 1; i >= 0; i--) if (match(leads[i], filter)) leads.splice(i, 1);
+ return { deletedCount: before - leads.length };
+};
 Lead.aggregate=async()=>{const m=new Map();leads.filter(x=>!x.assignedUser&&x.assignedTo).forEach(x=>m.set(x.assignedTo,(m.get(x.assignedTo)||0)+1));return[...m].map(([_id,count])=>({_id,count}));};
 const app=require('../src/app');
 let base;
@@ -95,5 +100,18 @@ test('role access and data preservation through real application routes',async()
  assert.equal((await req(`/lead/${la._id}`,ta,'PUT',{status:'won',assignedUser:b._id})).status,200);
  assert.equal((await req('/lead/assign',ta,'POST',{employeeId:b._id,leadIds:[oldId]})).status,400);
  assert.equal(leads.length,5);
+ const remove = (token, leadIds) => req('/lead/bulk-delete', token, 'POST', { leadIds });
+ const selected = leads.slice(0, 2).map(row => row._id);
+ const remaining = leads.slice(2).map(row => row._id);
+ assert.equal((await remove(null, selected)).status, 401);
+ assert.equal((await remove(ownLogin.data.result.token, selected)).status, 403);
+ for (const invalid of [[], null, [selected[0], 'bad'], Array(501).fill(selected[0])]) {
+   assert.equal((await remove(ta, invalid)).status, 400);
+ }
+ assert.equal((await remove(ta, [selected[0], id()])).status, 409);
+ assert.equal(leads.length, 5);
+ admin.role = 'admin';
+ assert.equal((await remove(ta, [...selected, selected[0]])).data.deletedCount, 2);
+ assert.deepEqual(leads.map(row => row._id), remaining);
  }finally{await new Promise(r=>server.close(r));}
 });

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, forwardRef, useImperativeHandle } from 'react';
-import { Table, Tag, Button, Space, Popconfirm, Select, message } from 'antd';
+import { Modal, Table, Tag, Button, Space, Popconfirm, Select, message } from 'antd';
 import { crmApi, accountApi } from '@/utils/crmApi';
 import { useRole } from '@/utils/roleAccess';
 import { useSearchParams } from 'react-router-dom';
@@ -27,10 +27,38 @@ const LeadDataTable = forwardRef(({ onEdit, onViewDetails, notInterestedOnly = f
   const [searchParams] = useSearchParams();
   const searchQuery = searchParams.get('search') || '';
 
+  const [review, setReview] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => {
+    setSelectedKeys([]);
+    setReview(null);
+    setPagination(previous => ({ ...previous, current: 1 }));
+  }, [searchQuery, notInterestedOnly]);
+
+  const deleteSelected = async () => {
+    if (!review?.length || deleting) return;
+    setDeleting(true);
+    try {
+      const { data } = await crmApi.post('lead/bulk-delete', { leadIds: review.map(row => row._id) });
+      const count = data.deletedCount;
+      if (count === review.length) message.success(`Deleted ${count} ${count === 1 ? 'lead' : 'leads'}.`);
+      else message.warning(`Deleted ${count} of ${review.length} selected leads. Review the refreshed list.`);
+      setPagination(previous => ({ ...previous, current: 1 }));
+    } catch (error) {
+      message.error(error.response?.data?.message || 'Could not confirm deletion. Check the lead list before retrying.');
+    } finally {
+      setReview(null);
+      setSelectedKeys([]);
+      await fetchLeads();
+      setDeleting(false);
+    }
+  };
+
   const fetchLeads = async () => {
     setLoading(true);
     try {
       const response = await crmApi.get(`lead`);
+      setSelectedKeys([]);
       setLeads(response.data.data || []);
     } catch (error) {
       console.error('Error fetching leads:', error);
@@ -83,6 +111,16 @@ const LeadDataTable = forwardRef(({ onEdit, onViewDetails, notInterestedOnly = f
       );
     })
   : pageLeads;
+
+  const startReview = () => {
+    const ids = new Set(selectedKeys);
+    const rows = filteredLeads.filter(row => ids.has(row._id));
+    if (rows.length !== ids.size) {
+      setSelectedKeys([]);
+      return message.warning('The list changed. Select the leads again.');
+    }
+    setReview(rows);
+  };
 
   const serviceTypeFilters = [
     { text: 'Lithium Recycling', value: 'Lithium Recycling' },
@@ -199,20 +237,38 @@ const LeadDataTable = forwardRef(({ onEdit, onViewDetails, notInterestedOnly = f
     {isAdmin && <Space wrap style={{ marginBottom: 16 }}>
       <span>{selectedKeys.length} selected</span>
       <Select style={{ minWidth: 260 }} placeholder="Assign to employee" value={employeeId} onChange={setEmployeeId} options={employees.filter(x => x.enabled).map(x => ({ value: x._id, label: `${x.name} ${x.surname || ''} — ${x.email}` }))} />
-      <Button type="primary" onClick={assignSelected} loading={assigning} disabled={!selectedKeys.length || !employeeId}>Assign Selected Leads</Button>
+      <Button type="primary" onClick={assignSelected} loading={assigning} disabled={deleting || !selectedKeys.length || !employeeId}>Assign Selected Leads</Button>
+      <Button danger onClick={startReview} disabled={!selectedKeys.length || selectedKeys.length > 500 || loading || assigning || deleting}>
+        Delete Selected Leads
+      </Button>
+      {selectedKeys.length > 500 && <span>Select up to 500 leads per deletion.</span>}
       <Button onClick={() => setSelectedKeys([])} disabled={!selectedKeys.length}>Clear Selection</Button>
     </Space>}
+    {isAdmin && review && (
+      <Modal open title={`Delete ${review.length} selected ${review.length === 1 ? 'lead' : 'leads'}?`}
+        okText="Delete permanently" okButtonProps={{ danger: true }} confirmLoading={deleting}
+        onOk={deleteSelected} onCancel={() => !deleting && setReview(null)}
+        cancelButtonProps={{ disabled: deleting }} maskClosable={false} closable={!deleting}>
+        <p>This permanently deletes the leads listed below, including their notes and follow-ups. This cannot be undone.</p>
+        <ol style={{ maxHeight: '35vh', overflowY: 'auto', overflowWrap: 'anywhere' }}>
+          {review.map(row => <li key={row._id}>{row.leadName || 'Unnamed lead'} — {row.phone || row.email || row._id}</li>)}
+        </ol>
+      </Modal>
+    )}
     <Table
       rowSelection={isAdmin ? { selectedRowKeys: selectedKeys, onChange: setSelectedKeys, selections: [Table.SELECTION_ALL, Table.SELECTION_NONE] } : undefined}
       columns={columns}
       pagination={{ ...pagination, showSizeChanger: true }}
-      onChange={(nextPagination) => setPagination({ current: nextPagination.current, pageSize: nextPagination.pageSize })}
+      onChange={(nextPagination, filters, sorter, extra) => {
+        if (extra.action === 'filter') setSelectedKeys([]);
+        setPagination({ current: nextPagination.current, pageSize: nextPagination.pageSize });
+      }}
       dataSource={filteredLeads}
       loading={loading}
       rowKey="_id"
       onRow={(record) => ({
         onClick: (e) => {
-          const isActionClick = e.target.closest('button') || e.target.closest('.ant-popconfirm');
+          const isActionClick = e.target.closest('button, .ant-table-selection-column') || e.target.closest('.ant-popconfirm');
           if (!isActionClick) {
             onViewDetails(record);
           }

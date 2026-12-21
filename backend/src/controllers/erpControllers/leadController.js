@@ -49,6 +49,20 @@ const deleteLead = safe(async (req, res) => {
   if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
   res.json({ success: true, message: 'Lead deleted' });
 });
+const bulkDelete = safe(async (req, res) => {
+  if (!isAdmin(req.admin)) return res.status(403).json({ success: false, message: 'Admin access required' });
+  const ids = req.body?.leadIds;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 500 || !ids.every(validId)) {
+    return res.status(400).json({ success: false, message: 'Select 1 to 500 valid leads' });
+  }
+  const uniqueIds = [...new Set(ids.map(id => id.toLowerCase()))];
+  const filter = { _id: { $in: uniqueIds } };
+  if (await Lead.countDocuments(filter) !== uniqueIds.length) {
+    return res.status(409).json({ success: false, message: 'Some leads no longer exist. Review the refreshed list and select again.' });
+  }
+  const { deletedCount } = await Lead.deleteMany(filter);
+  res.json({ success: true, deletedCount });
+});
 const assign = safe(async (req, res) => {
   if (!isAdmin(req.admin)) return res.status(403).json({ success: false, message: 'Admin access required' });
   const ids = req.body.leadIds;
@@ -83,4 +97,4 @@ const dashboard = safe(async (req, res) => {
   }
   res.json({ success: true, data: { counts, team } });
 });
-module.exports = { create, list, listAll: list, read, update, delete: deleteLead, assign, dashboard };
+module.exports = { create, list, listAll: list, read, update, delete: deleteLead, bulkDelete, assign, dashboard };
